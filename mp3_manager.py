@@ -43,18 +43,6 @@ def ask_str(prompt):
         except ValueError:
             print("Please enter a valid string")
 
-def pick(actions, label=str):
-    for i, action in enumerate(actions, start=1):
-        print(f"{i}. {action}")
-    print(f"{len(actions) + 1}. Back")
-    while True:
-        choice = ask_int("\nEnter your choice: ")
-        if choice == len(actions) + 1:
-            return None
-        if 1 <= choice <= len(actions):
-            return actions[choice - 1]
-        print("Invalid choice.")
-
 def input_yn(input=None):
     if input != None: 
         print(input)
@@ -87,6 +75,8 @@ class Song:
         self.metadata
         if field not in METADATA_FIELDS:
             raise ValueError("Field not in expected fields")
+        if field not in self._metadata:
+            return ""
         return self._metadata[field][0].split("/")[0]
 
 
@@ -111,7 +101,7 @@ class Song:
         new_path = self.path.with_name(self.safe_filename(newname))
         self.path.rename(new_path)
         self.path = new_path
-        self._metadata = None
+        self.metadata
 
     def rename_ta(self):
         self.metadata
@@ -208,6 +198,7 @@ class MusicEditor:
         self.usb_dir = Path(config["usb_dir"])
         self.albums_dir = Path(config["albums_dir"])
         self.prefixes = config["prefixes"]
+        self.music_dirs = [self.all_dir, self.current_dir, self.temp_dir]
 
         self.actions = {
             "New Files": self.new_files,
@@ -217,6 +208,12 @@ class MusicEditor:
             "Edit Metadata": self.edit_metadata,
             "Add songs from Albums": self.add_from_albums,
             "Fix covers": self.fix_covers
+        }
+
+        self.edit_metadata_actions = {
+            "Add prefix": Song.addprefix,
+            "Rename file as: title - artist": Song.rename_ta,
+            "Rename file as: live concert": Song.make_live,
         }
 
     @staticmethod
@@ -241,10 +238,18 @@ class MusicEditor:
         while True:
             print(TITLE)
             print("What do you want to do ?\n")
-            action = pick(list(self.actions))
-            if action is None:
-                return
-            self.actions[action]() # () are to execute the method stored in the dict
+            actions = list(self.actions)
+            for i, action in enumerate(actions, start=1):
+                print(f"{i}. {action}")
+            print(f"{len(actions) + 1}. Back")
+            while True:
+                choice = int(input_yn("\nEnter your choice: "))
+                if choice == len(actions) + 1:
+                    return
+                if 1 <= choice <= len(actions):
+                    break
+                print("Invalid choice.")
+            self.actions[actions[choice - 1]]() # () are to execute the method stored in the dict
 
 
     def new_files(self):
@@ -297,26 +302,157 @@ class MusicEditor:
                 print(f"{folder.name}-{example.get_field("title")} - {example.get_field("artist")}")
             else:
                 print(f"{folder.name}-{example.path.name}")
+            sleep(4)
             break
-        input_yn("\nAre you ok with this ? (y/n)")
-
-        clear()
 
         for folder in os.scandir(self.temp_dir):
-            print("gay")
+            prefix = folder.name
+            path_to_folder = Path(folder)
+            for s in os.scandir(path_to_folder):
+                song = Song(s)
+                song.remove_watermark()
+                if choice_rename_ta == "y":
+                    song.rename_ta()
+                song.addprefix(prefix)
+                song.path = Path(shutil.move(song.path, self.temp_dir))
 
-        
+        print("All songs have been renamed and moved to Temp")
+        sleep(2)
         
         
 
     def copy_to_allcur(self):
-        print("later")
+        clear()
+        songs = self.temp_songs
+        if not songs:
+            print("No songs in Temp.")
+            sleep(2)
+            return
+
+        for song in songs:
+            shutil.copy2(song.path, self.all_dir)
+            shutil.copy2(song.path, self.current_dir)
+            print(f"[COPIED] {song.path.name}")
+        print(f"\n{len(songs)} song(s) copied to All & Current")
+
+        if input_yn("\nDo you want to delete them from Temp ? (y/n)") == "y":
+            for song in songs:
+                song.path.unlink()
+            print("Temp has been emptied.")
+        sleep(2)
+
 
     def copy_to_usb(self):
-        print("later")
+        clear()
+        if not self.usb_dir.exists():
+            print(f"USB not found: {self.usb_dir}")
+            sleep(2)
+            return
+
+        copied = 0
+        for song in self.current_songs:
+            if (self.usb_dir / song.path.name).exists():
+                continue
+            shutil.copy2(song.path, self.usb_dir)
+            print(f"[COPIED] {song.path.name}")
+            copied += 1
+        print(f"\n{copied} new song(s) copied to USB")
+        sleep(2)
+
+
+    def print_songs_range(self, songs, range):
+        for index, song in enumerate(songs, start=1):
+            if range[0] <= index <= range[1]:
+                print(f"{index}. {song.path.name}")
+
+    def song_page_parsing(self, songs, dir):
+        range = [0, 30]
+        while True:
+            clear()
+            print(f"Songs in {dir.name}\n")
+            self.print_songs_range(songs, range)
+            key = input_yn("\na: previous page    z: select this page    e: next page    r: exit")
+
+            if key == "a":
+                if range[0] <= 30:
+                    range = [0, 30]
+                else:
+                    range = [x - 30 for x in range]
+
+            if key == "e":
+                if range[1] >= len(songs) - 30:
+                    range = [len(songs) - 30, len(songs)]
+                else:
+                    range = [x + 30 for x in range]
+
+            if key == "z":
+                return range
+
+            if key == "r":
+                return
+
 
     def edit_metadata(self):
-        print("later")
+        while True:
+            clear()
+            for index, dir in enumerate(self.music_dirs, start=1):
+                print(f"{index}. {dir.name}")
+            dir = self.music_dirs[int(input_yn("\nEnter your choice: ")) - 1]
+            songs = []
+            for s in os.scandir(dir):
+                s = Song(s)
+                songs.append(s)
+
+            try:
+                range = self.song_page_parsing(songs, dir)
+            except TypeError:
+                return
+
+            while True:
+                clear()
+                self.print_songs_range(songs, range)
+                print("0. Back")
+                song_choice = ask_int("\nEnter your choice: ") - 1
+                if song_choice == -1:
+                    break
+                current_song = songs[song_choice]
+
+                while True:
+                    clear()
+                    print("What metadata do you want to edit ?\n")
+
+                    for index, field in enumerate(METADATA_FIELDS, start=1):
+                        print(f"{index}. {field}: {current_song.get_field(field)}")
+                    print(f"{index + 1}. filename: {current_song.path.name}\n")
+                    for index, action in enumerate(self.edit_metadata_actions, start=index + 2):
+                        print(f"{index}. {action}")
+                    print(f"0. Back")
+
+                    action_choice = int(input_yn("\nEnter your choice: ")) - 1
+
+                    if action_choice == -1:
+                        break
+
+                    if 0 <= action_choice < len(METADATA_FIELDS):
+                        clear()
+                        field = METADATA_FIELDS[action_choice]
+                        print(f"Current {field}: {current_song.get_field(field)}")
+                        pyperclip.copy(current_song.get_field(field))
+                        current_song.set(**{field: input(f"New {field}: ")})
+
+                    if len(METADATA_FIELDS) < action_choice < len(METADATA_FIELDS) + len(self.edit_metadata_actions):
+                        clear()
+                        action = list(self.edit_metadata_actions.values())[action_choice - len(METADATA_FIELDS)](current_song)
+
+                    if action_choice < 0 or len(self.edit_metadata_actions) < action_choice:
+                        raise ValueError("Value out of range") ### continuer avec methods après add prefix galère de malade
+
+            
+
+
+
+
+        input()
 
     def add_from_albums(self):
         print("later")
@@ -332,5 +468,6 @@ song1 = Song("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\Sur la tête de ma 
 song2 = Song("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\FR-chisa - psycho w∕ miaouzzz.mp3")
 song3 = Song("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\seum - Chisa.mp3")
 song4 = Song ("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\SpotiDownloader.com - rather be - Chisa.mp3")
+
 
 MusicEditor().run()
