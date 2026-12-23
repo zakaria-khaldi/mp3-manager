@@ -110,9 +110,16 @@ class Song:
 
 
     def addprefix(self, prefix):
-        newname = f"{prefix}-{self.path.name}"
-        self.rename(newname)
+        if prefix == "":
+            newname = "self.path.name"
+        else:
+            newname = f"{prefix}-{self.path.name}"
+            self.rename(newname)
 
+    def askprefix(self):
+        prefix = input(f"Enter your desired prefix for {self.path.name}: ")
+        self.addprefix(prefix)
+        
 
     def albumprefix(self):
         prefix = "X-"
@@ -129,6 +136,12 @@ class Song:
         self.set(title=title, artist=artist, album="Live Concert")
         self.rename(title)
         self.addprefix("L")
+
+    def ask_live(self):
+        artist = input("Enter the name of the artist: ")
+        city = input("Enter the name of the city: ")
+        year = int(input("Enter the year: "))
+        self.make_live(artist=artist, city=city, year=year)
 
 
     def remove_watermark(self):
@@ -211,9 +224,9 @@ class MusicEditor:
         }
 
         self.edit_metadata_actions = {
-            "Add prefix": Song.addprefix,
+            "Add prefix": Song.askprefix,
             "Rename file as: title - artist": Song.rename_ta,
-            "Rename file as: live concert": Song.make_live,
+            "Rename file as: live concert": Song.ask_live,
         }
 
     @staticmethod
@@ -433,19 +446,23 @@ class MusicEditor:
                     if action_choice == -1:
                         break
 
-                    if 0 <= action_choice < len(METADATA_FIELDS):
+                    elif 0 <= action_choice < len(METADATA_FIELDS):
                         clear()
                         field = METADATA_FIELDS[action_choice]
                         print(f"Current {field}: {current_song.get_field(field)}")
                         pyperclip.copy(current_song.get_field(field))
                         current_song.set(**{field: input(f"New {field}: ")})
 
-                    if len(METADATA_FIELDS) < action_choice < len(METADATA_FIELDS) + len(self.edit_metadata_actions):
-                        clear()
-                        action = list(self.edit_metadata_actions.values())[action_choice - len(METADATA_FIELDS)](current_song)
+                        # faire un truc pour rename et l'inclure dans self.edit_metadata_actions au lieu de ceux du haut
 
-                    if action_choice < 0 or len(self.edit_metadata_actions) < action_choice:
-                        raise ValueError("Value out of range") ### continuer avec methods après add prefix galère de malade
+                    elif len(METADATA_FIELDS) < action_choice <= len(METADATA_FIELDS) + len(self.edit_metadata_actions):
+                        clear()
+                        
+                        action = list(self.edit_metadata_actions.values())[action_choice - len(METADATA_FIELDS) - 1](current_song)
+
+                    else:
+                        print(action_choice)
+                        raise ValueError("Value out of range")
 
             
 
