@@ -23,13 +23,14 @@ TITLE = r"""
 """
  
  
-# ---------------------------------------------------------------- terminal helpers
  
 def clear():
+    """Clear the terminal and print the title again."""
     os.system("cls" if os.name == "nt" else "clear")
     print(TITLE)
 
 def ask_int(prompt):
+    """Ask until the user types a whole number, then return it."""
     while True:
         try:
             return int(input(prompt))
@@ -37,6 +38,7 @@ def ask_int(prompt):
             print("Please enter a valid integer.")
 
 def ask_str(prompt):
+    """Ask the user for some text and return it."""
     while True:
         try:
             return input(prompt)
@@ -44,19 +46,23 @@ def ask_str(prompt):
             print("Please enter a valid string")
 
 def input_yn(input=None):
+    """Print an optional message, then return one key press in lowercase (no Enter needed)."""
     if input != None: 
         print(input)
     return msvcrt.getwch().lower()
 
 def getmp3s(folder):
+    """Return the files of a folder that have an extension, sorted by name."""
     return sorted(path for path in Path(folder).iterdir() if path.is_file() and path.suffix)
 
 def print_songs_range(list, range):
+        """Print the numbered items from range[0] to range[1]. Items only need a .name (Song, folder...)."""
         for index, item in enumerate(list, start=1):
             if range[0] <= index <= range[1]:
                 print(f"{index}. {item.name}")
 
 def page_parsing(songs):
+        """Browse a list 30 items at a time. Return the selected [start, end] range, or None on exit."""
         range = [0, 30]
         while True:
             clear()
@@ -64,12 +70,14 @@ def page_parsing(songs):
             key = input_yn("\na: previous page    z: select this page    e: next page    r: exit")
 
             if key == "a":
+                # Never go before the first page
                 if range[0] <= 30:
                     range = [0, 30]
                 else:
                     range = [x - 30 for x in range]
 
             if key == "e":
+                # Near the end: show the last 30 items
                 if range[1] >= len(songs) - 30:
                     range = [len(songs) - 30, len(songs)]
                 else:
@@ -84,12 +92,14 @@ def page_parsing(songs):
 
 
 class Song:
+    """One MP3 file: its path, its metadata, and everything you can do to it."""
     def __init__(self, path):
         self.path = Path(path)
         self._metadata = None
 
     @property
     def name(self):
+        """Filename with its extension."""
         return self.path.name
 
     @property
@@ -98,6 +108,7 @@ class Song:
 
     @property
     def metadata(self):
+        """ID3 tags of the file, read from disk only the first time they are needed."""
         if self._metadata is None:
             self._metadata = EasyID3(self.path)
             if "date" in self._metadata:
@@ -106,6 +117,7 @@ class Song:
 
 
     def get_field(self, field):
+        """Return a tag as text, or "" if it is missing. Only keeps what comes before a "/" (ex: "3/12" -> "3")."""
         self.metadata
         if field not in METADATA_FIELDS:
             raise ValueError("Field not in expected fields")
@@ -115,6 +127,7 @@ class Song:
 
 
     def set(self, **fields):
+        """Change one or more tags and save the file (ex: song.set(title="...", artist="..."))."""
         self.metadata
         for field, value in fields.items():
             self._metadata[field] = [value]
@@ -123,12 +136,14 @@ class Song:
 
     @staticmethod
     def safe_filename(name):
+        """Remove the characters Windows forbids in filenames."""
         for char in FORBIDDEN:
             name = name.replace(char, "")
         return name
 
 
     def rename(self, newname):
+        """Rename the file in its folder, adding the extension if needed."""
         self.metadata
         if newname[-4:] != ".mp3":
             newname += self.path.suffix
@@ -137,21 +152,25 @@ class Song:
             raise FileExistsError
         self.path.rename(new_path)
         self.path = new_path
-        self.metadata = None
+        self._metadata = None
 
     def askrename(self):
+        """Copy the current filename to the clipboard, then ask for a new one."""
         pyperclip.copy(self.name)
         print(f"Current filename: {self.name}")
         newname = input("New filename: ")
         self.rename(newname)
 
     def rename_ta(self):
+        """Rename the file as "title - artist"."""
         self.metadata
         newname = self.safe_filename(f"{self.get_field("title")} - {self.get_field("artist")}")
         self.rename(newname)
 
 
     def addprefix(self, prefix):
+        """Add "prefix-" before the filename. An empty prefix removes the existing one."""
+        # Look for already existing prefix
         if prefix == "":
             for i in range(1, 4):
                 if self.name[i] == "-":
@@ -162,12 +181,15 @@ class Song:
         self.rename(newname)
 
     def askprefix(self):
+        """Ask for a prefix, then add it."""
         prefix = input(f"Enter your desired prefix for {self.name}: ")
         self.addprefix(prefix)
         
 
     def albumprefix(self):
+        """Add an album prefix: X-<artist initials>-<album initials>-<tracknumber>."""
         prefix = "X-"
+        # [1:3] keep the first letter of each word for artist and album
         for field in METADATA_FIELDS[1:3]:
             for i in self.get_field(field).split():
                 prefix += i[0].upper()
@@ -177,12 +199,14 @@ class Song:
 
 
     def make_live(self, artist, city, year):
+        """Fill in the tags of a live concert, and rename the file as "L-artist - city year"."""
         title = f"{artist} - {city} {year}"
         self.set(title=title, artist=artist, album="Live Concert")
         self.rename(title)
         self.addprefix("L")
 
     def ask_live(self):
+        """Ask for the details of a live concert, then apply them."""
         artist = input("Enter the name of the artist: ")
         city = input("Enter the name of the city: ")
         year = int(input("Enter the year: "))
@@ -190,27 +214,33 @@ class Song:
 
 
     def remove_watermark(self):
+        """Remove the downloader's watermark, then a 1 or 2 character prefix (ex: "C-")."""
         for watermark in WATERMARKS:
             if self.name[:len(watermark)] in WATERMARKS:
                 newname = self.name[len(watermark):]
                 self.rename(newname)
+        # Already existing prefix
         for i in range(1, 3):
             if self.name[i] == "-":
                 self.rename(self.name[i+1:])
 
 
     def copy_to(self, folder):
+        """Copy the file into a folder and return the copy as a new Song."""
         new_path = shutil.copy2(self.path, folder)
         print(f"[COPIED] {self.path.name}")
         return Song(new_path)
 
     def move_to(self, folder):
+        """Move the file into a folder. This Song then points to the new location."""
         self.path = Path(shutil.move(self.path, folder))
         self._metadata = None
         print(f"[MOVED] {self.path.name}")
  
 
     def fix_cover(self):
+        """Extract the cover with ffmpeg, then embed it again. The audio is not re-encoded."""
+        # Temporary files, created next to the song
         cover_path = Path(str(self.path)[:-3] + "jpg")
         temp_path = Path(str(self.path)[:-3] + "_temp.mp3")
         try:
@@ -243,12 +273,14 @@ class Song:
                 stderr=subprocess.DEVNULL
             )
 
+            # Embed failed: delete the temporary files and keep the original song
             if embed.returncode != 0:
                 print(f"[ERROR] {self.name}: embed failed")
                 temp_path.unlink(missing_ok=True)
                 cover_path.unlink(missing_ok=True)
                 return
 
+            # Replace the original song with the fixed one
             os.replace(temp_path, self.path)
             os.remove(cover_path)
 
@@ -271,6 +303,7 @@ class MusicEditor:
         self.prefixes = config["prefixes"]
         self.music_dirs = [self.all_dir, self.current_dir, self.temp_dir]
 
+        # Main menu
         self.actions = {
             "New Files": self.new_files,
             "New Files (playlist mode)": self.new_files_playlist,
@@ -281,6 +314,7 @@ class MusicEditor:
             "Fix covers": self.fix_covers
         }
 
+        # Extra choices of Edit Metadata
         self.edit_metadata_actions = {
             "Add prefix": Song.askprefix,
             "Rename file": Song.askrename,
@@ -290,6 +324,7 @@ class MusicEditor:
 
     @staticmethod
     def get_songs(dir):
+        """Return the files of a folder as a list of Songs."""
         songs = [Song(i) for i in getmp3s(dir)]
         return songs
 
@@ -307,6 +342,7 @@ class MusicEditor:
         
 
     def run(self):
+        """Show the main menu and run the chosen action, until the user leaves."""
         while True:
             clear()
             print("What do you want to do ?\n")
@@ -325,6 +361,7 @@ class MusicEditor:
 
 
     def new_files(self):
+        """Rename the songs in Temp and give them a prefix, the same for all or one by one."""
         clear()
         songs = self.temp_songs
         if input_yn('Do you want to rename songs as "title - artist" ? (y/n)" ') == "y":
@@ -356,16 +393,19 @@ class MusicEditor:
                 
         
     def new_files_playlist(self):
+        """Process Temp when it contains one folder per playlist: each folder's name becomes the prefix."""
         clear()
         choice_rename_ta = input_yn('Do you want to rename songs as "title - artist" ? (y/n)" ')
         
         clear()
         print("Playlist(s) to process:")
+        # List the playlists. After the loop, the preview uses the last folder
         for folder in os.scandir(self.temp_dir):
             path_to_folder = Path(folder)
             print(folder.name)
 
         print(f"\nPreview - Songs under {folder.name} folder will be renamed as:")
+        # Preview the first song only (its watermark is really removed)
         for f in os.listdir(path_to_folder):
             example_path = os.path.join(path_to_folder, f)
             example = Song(example_path)
@@ -377,6 +417,7 @@ class MusicEditor:
             sleep(4)
             break
 
+        # Actually ename every song, then move it out of its playlist folder into Temp
         for folder in os.scandir(self.temp_dir):
             prefix = folder.name
             path_to_folder = Path(folder)
@@ -393,6 +434,7 @@ class MusicEditor:
         
 
     def copy_to_allcur(self):
+        """Copy the songs from Temp to All and Current, then offer to delete them from Temp."""
         clear()
         songs = self.temp_songs
         if not songs:
@@ -414,6 +456,7 @@ class MusicEditor:
     
     
     def copy_to_cur(self):
+        """Copy the songs from Temp to Current only (not in the menu)."""
         clear()
         songs = self.temp_songs
         if not songs:
@@ -428,6 +471,7 @@ class MusicEditor:
 
 
     def copy_to_usb(self):
+        """Copy the songs from Current that are not on the USB stick yet."""
         clear()
         if not self.usb_dir.exists():
             print(f"USB not found: {self.usb_dir}")
@@ -446,8 +490,10 @@ class MusicEditor:
 
 
     def edit_metadata(self):
+        """Pick a folder, a page, then a song, and edit its tags or filename."""
         while True:
             clear()
+            # 1. Choose a folder
             for index, dir in enumerate(self.music_dirs, start=1):
                 print(f"{index}. {dir.name}")
             print("0. Back")
@@ -460,12 +506,14 @@ class MusicEditor:
                 s = Song(s)
                 songs.append(s)
 
+            # 2. Choose a page of songs
             range = page_parsing(songs)
             if range is None:
                 return
 
             while True:
                 clear()
+                # 3. Choose a song
                 print_songs_range(songs, range)
                 print("0. Back")
                 song_choice = ask_int("\nEnter your choice: ") - 1
@@ -475,6 +523,7 @@ class MusicEditor:
 
                 while True:
                     clear()
+                    # 4. Choose what to edit: tags first, then the extra actions
                     print("What metadata do you want to edit ?\n")
 
                     print(current_song.path.name)
@@ -495,11 +544,12 @@ class MusicEditor:
                         field = METADATA_FIELDS[action_choice]
                         print(f"Current {field}: {current_song.get_field(field)}")
                         pyperclip.copy(current_song.get_field(field))
+                        # field is a variable, so ** turns {field: value} into field=value
                         current_song.set(**{field: input(f"New {field}: ")})
 
                     elif len(METADATA_FIELDS) <= action_choice <= len(METADATA_FIELDS) + len(self.edit_metadata_actions):
                         clear()
-                        
+                        # Find the chosen Song method and run it on current_song
                         action = list(self.edit_metadata_actions.values())[action_choice - len(METADATA_FIELDS)](current_song)
 
                     else:
@@ -508,13 +558,14 @@ class MusicEditor:
 
 
     def add_from_albums(self):
+        """Pick an album, then copy the chosen songs to Current with an album prefix."""
         while True:
             clear()
+            # 1. Choose a page of albums
             albums = []
             for album in os.scandir(self.albums_dir):
                 if album.is_dir():
                     albums.append(album)
-
 
             range = page_parsing(albums)
             if range is None:
@@ -522,12 +573,14 @@ class MusicEditor:
 
             while True:
                 clear()
+                # 2. Choose an album
                 print_songs_range(albums, range)
                 print("0. Back")
                 album_choice = ask_int("\nEnter your choice: ") - 1
                 if album_choice == -1:
                     break
                 current_album = albums[album_choice]
+                # Dict of tracknumber -> Song, sorted by tracknumber
                 current_album_songs = {}
 
                 for song in os.scandir(current_album):
@@ -537,6 +590,7 @@ class MusicEditor:
 
                 while True:
                     clear()
+                    # 3. Choose the songs
                     for tracknumber, song in current_album_songs.items():
                         print(f"{tracknumber}. {song.name}")
                     print("0. Back")
@@ -547,6 +601,7 @@ class MusicEditor:
 
                     for tracknumber in tracknumbers_to_move:
                         song = current_album_songs[tracknumber]
+                        # From here, song is the copy: the original in Albums is not renamed
                         song = song.copy_to(self.current_dir)
                         song.rename_ta()
                         song.albumprefix()
@@ -555,6 +610,7 @@ class MusicEditor:
 
 
     def fix_covers(self):
+        """Fix the cover of every song in the chosen folder."""
         clear()
         while True:
             for index, dir in enumerate(self.music_dirs, start=1):
