@@ -51,12 +51,46 @@ def input_yn(input=None):
 def getmp3s(folder):
     return sorted(path for path in Path(folder).iterdir() if path.is_file() and path.suffix)
 
+def print_songs_range(list, range):
+        for index, item in enumerate(list, start=1):
+            if range[0] <= index <= range[1]:
+                print(f"{index}. {item.name}")
+
+def page_parsing(songs):
+        range = [0, 30]
+        while True:
+            clear()
+            print_songs_range(songs, range)
+            key = input_yn("\na: previous page    z: select this page    e: next page    r: exit")
+
+            if key == "a":
+                if range[0] <= 30:
+                    range = [0, 30]
+                else:
+                    range = [x - 30 for x in range]
+
+            if key == "e":
+                if range[1] >= len(songs) - 30:
+                    range = [len(songs) - 30, len(songs)]
+                else:
+                    range = [x + 30 for x in range]
+
+            if key == "z":
+                return range
+
+            if key == "r":
+                return
+
 
 
 class Song:
     def __init__(self, path):
         self.path = Path(path)
         self._metadata = None
+
+    @property
+    def name(self):
+        return self.path.name
 
     @property
     def song_path(self):
@@ -99,9 +133,17 @@ class Song:
         if newname[-4:] != ".mp3":
             newname += self.path.suffix
         new_path = self.path.with_name(self.safe_filename(newname))
+        if new_path.exists():
+            raise FileExistsError
         self.path.rename(new_path)
         self.path = new_path
-        self.metadata
+        self.metadata = None
+
+    def askrename(self):
+        pyperclip.copy(self.name)
+        print(f"Current filename: {self.name}")
+        newname = input("New filename: ")
+        self.rename(newname)
 
     def rename_ta(self):
         self.metadata
@@ -111,20 +153,23 @@ class Song:
 
     def addprefix(self, prefix):
         if prefix == "":
-            newname = "self.path.name"
+            for i in range(1, 4):
+                if self.name[i] == "-":
+                    newname = self.name[i+1:]
+                    print(newname)
         else:
-            newname = f"{prefix}-{self.path.name}"
-            self.rename(newname)
+            newname = f"{prefix}-{self.name}"
+        self.rename(newname)
 
     def askprefix(self):
-        prefix = input(f"Enter your desired prefix for {self.path.name}: ")
+        prefix = input(f"Enter your desired prefix for {self.name}: ")
         self.addprefix(prefix)
         
 
     def albumprefix(self):
         prefix = "X-"
         for field in METADATA_FIELDS[1:3]:
-            for i in self.get_field(field).split(" "):
+            for i in self.get_field(field).split():
                 prefix += i[0].upper()
             prefix += "-"
         prefix += self.get_field("tracknumber").split("/")[0]
@@ -146,13 +191,23 @@ class Song:
 
     def remove_watermark(self):
         for watermark in WATERMARKS:
-            if self.path.name[:len(watermark)] in WATERMARKS:
-                newname = self.path.name[len(watermark):]
+            if self.name[:len(watermark)] in WATERMARKS:
+                newname = self.name[len(watermark):]
                 self.rename(newname)
         for i in range(1, 3):
-            if self.path.name[i] == "-":
-                self.rename(self.path.name[i+1:])
+            if self.name[i] == "-":
+                self.rename(self.name[i+1:])
 
+
+    def copy_to(self, folder):
+        new_path = shutil.copy2(self.path, folder)
+        print(f"[COPIED] {self.path.name}")
+        return Song(new_path)
+
+    def move_to(self, folder):
+        self.path = Path(shutil.move(self.path, folder))
+        self._metadata = None
+        print(f"[MOVED] {self.path.name}")
  
 
     def fix_cover(self):
@@ -167,7 +222,7 @@ class Song:
             )
 
             if extract.returncode != 0 or not os.path.exists(cover_path):
-                print(f"[SKIP] {self.path.name}: No cover or extraction failed")
+                print(f"[SKIP] {self.name}: No cover or extraction failed")
                 return
 
             # Re embed cover into file
@@ -189,15 +244,18 @@ class Song:
             )
 
             if embed.returncode != 0:
-                print(f"[ERROR] {self.path.name}: embed failed")
+                print(f"[ERROR] {self.name}: embed failed")
+                temp_path.unlink(missing_ok=True)
+                cover_path.unlink(missing_ok=True)
+                return
 
             os.replace(temp_path, self.path)
             os.remove(cover_path)
 
-            print(f"[SUCCESS] {self.path.name}: Resized cover")
+            print(f"[SUCCESS] {self.name}: Resized cover")
         
         except Exception as e:
-            print(f"[ERROR] {self.path.name}: {e}")
+            print(f"[ERROR] {self.name}: {e}")
 
 
 
@@ -225,6 +283,7 @@ class MusicEditor:
 
         self.edit_metadata_actions = {
             "Add prefix": Song.askprefix,
+            "Rename file": Song.askrename,
             "Rename file as: title - artist": Song.rename_ta,
             "Rename file as: live concert": Song.ask_live,
         }
@@ -249,7 +308,7 @@ class MusicEditor:
 
     def run(self):
         while True:
-            print(TITLE)
+            clear()
             print("What do you want to do ?\n")
             actions = list(self.actions)
             for i, action in enumerate(actions, start=1):
@@ -332,7 +391,6 @@ class MusicEditor:
         print("All songs have been renamed and moved to Temp")
         sleep(2)
         
-        
 
     def copy_to_allcur(self):
         clear()
@@ -353,6 +411,20 @@ class MusicEditor:
                 song.path.unlink()
             print("Temp has been emptied.")
         sleep(2)
+    
+    
+    def copy_to_cur(self):
+        clear()
+        songs = self.temp_songs
+        if not songs:
+            print("No songs in Temp.")
+            sleep(2)
+            return
+
+        for song in songs:
+            shutil.copy2(song.path, self.current_dir)
+            print(f"[COPIED] {song.path.name}")
+        print(f"\n{len(songs)} song(s) copied to All & Current")
 
 
     def copy_to_usb(self):
@@ -373,57 +445,28 @@ class MusicEditor:
         sleep(2)
 
 
-    def print_songs_range(self, songs, range):
-        for index, song in enumerate(songs, start=1):
-            if range[0] <= index <= range[1]:
-                print(f"{index}. {song.path.name}")
-
-    def song_page_parsing(self, songs, dir):
-        range = [0, 30]
-        while True:
-            clear()
-            print(f"Songs in {dir.name}\n")
-            self.print_songs_range(songs, range)
-            key = input_yn("\na: previous page    z: select this page    e: next page    r: exit")
-
-            if key == "a":
-                if range[0] <= 30:
-                    range = [0, 30]
-                else:
-                    range = [x - 30 for x in range]
-
-            if key == "e":
-                if range[1] >= len(songs) - 30:
-                    range = [len(songs) - 30, len(songs)]
-                else:
-                    range = [x + 30 for x in range]
-
-            if key == "z":
-                return range
-
-            if key == "r":
-                return
-
-
     def edit_metadata(self):
         while True:
             clear()
             for index, dir in enumerate(self.music_dirs, start=1):
                 print(f"{index}. {dir.name}")
-            dir = self.music_dirs[int(input_yn("\nEnter your choice: ")) - 1]
+            print("0. Back")
+            dir_choice = int(input_yn("\nEnter your choice: "))
+            if dir_choice == 0:
+                break
+            dir = self.music_dirs[dir_choice - 1]
             songs = []
             for s in os.scandir(dir):
                 s = Song(s)
                 songs.append(s)
 
-            try:
-                range = self.song_page_parsing(songs, dir)
-            except TypeError:
+            range = page_parsing(songs)
+            if range is None:
                 return
 
             while True:
                 clear()
-                self.print_songs_range(songs, range)
+                print_songs_range(songs, range)
                 print("0. Back")
                 song_choice = ask_int("\nEnter your choice: ") - 1
                 if song_choice == -1:
@@ -434,10 +477,11 @@ class MusicEditor:
                     clear()
                     print("What metadata do you want to edit ?\n")
 
+                    print(current_song.path.name)
                     for index, field in enumerate(METADATA_FIELDS, start=1):
                         print(f"{index}. {field}: {current_song.get_field(field)}")
-                    print(f"{index + 1}. filename: {current_song.path.name}\n")
-                    for index, action in enumerate(self.edit_metadata_actions, start=index + 2):
+                    print()
+                    for index, action in enumerate(self.edit_metadata_actions, start=index + 1):
                         print(f"{index}. {action}")
                     print(f"0. Back")
 
@@ -453,38 +497,73 @@ class MusicEditor:
                         pyperclip.copy(current_song.get_field(field))
                         current_song.set(**{field: input(f"New {field}: ")})
 
-                        # faire un truc pour rename et l'inclure dans self.edit_metadata_actions au lieu de ceux du haut
-
-                    elif len(METADATA_FIELDS) < action_choice <= len(METADATA_FIELDS) + len(self.edit_metadata_actions):
+                    elif len(METADATA_FIELDS) <= action_choice <= len(METADATA_FIELDS) + len(self.edit_metadata_actions):
                         clear()
                         
-                        action = list(self.edit_metadata_actions.values())[action_choice - len(METADATA_FIELDS) - 1](current_song)
+                        action = list(self.edit_metadata_actions.values())[action_choice - len(METADATA_FIELDS)](current_song)
 
                     else:
                         print(action_choice)
                         raise ValueError("Value out of range")
 
-            
-
-
-
-
-        input()
 
     def add_from_albums(self):
-        print("later")
+        while True:
+            clear()
+            albums = []
+            for album in os.scandir(self.albums_dir):
+                if album.is_dir():
+                    albums.append(album)
+
+
+            range = page_parsing(albums)
+            if range is None:
+                return
+
+            while True:
+                clear()
+                print_songs_range(albums, range)
+                print("0. Back")
+                album_choice = ask_int("\nEnter your choice: ") - 1
+                if album_choice == -1:
+                    break
+                current_album = albums[album_choice]
+                current_album_songs = {}
+
+                for song in os.scandir(current_album):
+                    song = Song(song)
+                    current_album_songs[int(song.get_field("tracknumber"))] = song
+                current_album_songs = dict(sorted(current_album_songs.items()))
+
+                while True:
+                    clear()
+                    for tracknumber, song in current_album_songs.items():
+                        print(f"{tracknumber}. {song.name}")
+                    print("0. Back")
+
+                    tracknumbers_to_move = list(map(int, input("\nEnter tracknumbers of songs you want, separated by spaces (ex: 3 7 10 12): ").split()))
+                    if tracknumbers_to_move == 0 or tracknumbers_to_move == [0]:
+                        break
+
+                    for tracknumber in tracknumbers_to_move:
+                        song = current_album_songs[tracknumber]
+                        song = song.copy_to(self.current_dir)
+                        song.rename_ta()
+                        song.albumprefix()
+
+                    
+
 
     def fix_covers(self):
-        print("later")
-
-
-
-        
-
-song1 = Song("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\Sur la tête de ma mère - L'Algérino.mp3")
-song2 = Song("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\FR-chisa - psycho w∕ miaouzzz.mp3")
-song3 = Song("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\seum - Chisa.mp3")
-song4 = Song ("F:\\Mon dossier\\Random\\Musiques\\USB6\\Temp\\SpotiDownloader.com - rather be - Chisa.mp3")
+        clear()
+        while True:
+            for index, dir in enumerate(self.music_dirs, start=1):
+                print(f"{index}. {dir.name}")
+            dir = self.music_dirs[int(input_yn("\nEnter your choice: ")) - 1]
+            for s in os.scandir(dir):
+                s = Song(s)
+                s.fix_cover()
+            return
 
 
 MusicEditor().run()
