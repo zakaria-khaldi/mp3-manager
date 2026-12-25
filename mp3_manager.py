@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 FORBIDDEN = '\\/:*?"<>|'
 WATERMARKS = ["SpotiDownloader.com - "]
 METADATA_FIELDS = ["title", "artist", "album", "tracknumber"]
+config = json.loads(Path(HERE / "config.json").read_text(encoding="utf-8"))
  
 TITLE = r"""
     __  ___           _         ______    ___ __
@@ -183,7 +184,10 @@ class Song:
 
     def askprefix(self):
         """Ask for a prefix, then add it."""
-        prefix = input(f"Enter your desired prefix for {self.name}: ")
+        clear()
+        for i in self.prefixes:
+            print(i)
+        prefix = input(f"\nEnter your desired prefix for {self.name}: ")
         self.addprefix(prefix)
         
 
@@ -294,14 +298,12 @@ class Song:
 
 
 class MusicEditor:
-    def __init__(self, config_path=HERE / "config.json"):
-        config = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    def __init__(self):
         self.all_dir = Path(config["all_dir"])
         self.current_dir = Path(config["current_dir"])
         self.temp_dir = Path(config["temp_dir"])
         self.usb_dir = Path(config["usb_dir"])
         self.albums_dir = Path(config["albums_dir"])
-        self.prefixes = config["prefixes"]
         self.music_dirs = [self.all_dir, self.current_dir, self.temp_dir]
 
         # Main menu
@@ -383,12 +385,8 @@ class MusicEditor:
         else:
             clear()
             for song in songs:
-                for i in self.prefixes:
-                    print(i)
-                print(f"\n{song.path.name[:-4]}")
-                prefix = ask_str("Enter your desired prefix: ")
-                song.addprefix(prefix)
-                clear()
+                song.askprefix()
+            clear()
             print("No song remaining.")
             sleep(2)
                 
