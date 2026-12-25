@@ -304,6 +304,7 @@ class MusicEditor:
         self.temp_dir = Path(config["temp_dir"])
         self.usb_dir = Path(config["usb_dir"])
         self.albums_dir = Path(config["albums_dir"])
+        self.prefixes = config["prefixes"]
         self.music_dirs = [self.all_dir, self.current_dir, self.temp_dir]
 
         # Main menu
