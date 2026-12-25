@@ -171,16 +171,17 @@ class Song:
 
 
     def addprefix(self, prefix):
-        """Add "prefix-" before the filename. An empty prefix removes the existing one."""
-        # Look for already existing prefix
-        if prefix == "":
-            for i in range(1, 4):
-                if self.name[i] == "-":
-                    newname = self.name[i+1:]
-                    print(newname)
-        else:
-            newname = f"{prefix}-{self.name}"
-        self.rename(newname)
+        """Add "prefix-" before the filename, replacing the existing one. An empty prefix only removes it."""
+        newname = self.name
+        # Look for already existing prefix (1 to 3 characters)
+        for i in range(1, 4):
+            if self.name[i] == "-" and self.name[i-1] != " ":
+                newname = self.name[i+1:]
+                break
+        if prefix != "":
+            newname = f"{prefix}-{newname}"
+        if newname != self.name:
+            self.rename(newname)
 
     def askprefix(self):
         """Ask for a prefix, then add it."""
